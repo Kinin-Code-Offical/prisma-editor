@@ -19,6 +19,7 @@ import AddOrUpdateEnumDialogContent from "./add-or-update-enum-dialog-content";
 import AddOrUpdateModelDialogContent from "./add-or-update-model-dialog-content";
 import { useYDoc } from "app/multiplayer/ydoc-context";
 import { multiplayerState } from "app/multiplayer/multiplayer-state";
+import { injectNotesToSchema } from "~/utils/note-persistence";
 
 const DiagramContextMenu: FC<{ children: ReactNode }> = ({ children }) => {
   const download = useDownloadDiagramImage();
@@ -49,7 +50,20 @@ const DiagramContextMenu: FC<{ children: ReactNode }> = ({ children }) => {
       data: { label: "Group" },
       style: { width, height, zIndex: -1 },
     });
-  }, [selectedNodes]);
+
+    const schema = ydoc.getText("schema").toString();
+    const newSchema = injectNotesToSchema(
+      schema,
+      multiplayerState.nodes as any[],
+      multiplayerState.edges as any[]
+    );
+
+    if (newSchema !== schema) {
+      const _schema = ydoc.getText("schema");
+      _schema.delete(0, _schema.length);
+      _schema.insert(0, newSchema);
+    }
+  }, [selectedNodes, ydoc]);
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
@@ -130,12 +144,32 @@ const DiagramContextMenu: FC<{ children: ReactNode }> = ({ children }) => {
                 ? reactFlowInstance.screenToFlowPosition(lastMousePosition)
                 : { x: 0, y: 0 };
 
-              multiplayerState.nodes.push({
+              const newNote = {
                 id: `note-${Date.now()}`,
                 type: 'note',
                 position,
                 data: { label: '' }
-              });
+              };
+
+              multiplayerState.nodes.push(newNote);
+
+              // Immediate sync to schema to prevent race condition
+              const schema = ydoc.getText("schema").toString();
+              // We need to pass the updated nodes list including the new note
+              // Since we just pushed it, multiplayerState.nodes includes it.
+              // However, to be safe with proxy, we can construct the array explicitly if needed,
+              // but accessing the proxy property should return the updated array.
+              const newSchema = injectNotesToSchema(
+                schema,
+                multiplayerState.nodes as any[],
+                multiplayerState.edges as any[]
+              );
+
+              if (newSchema !== schema) {
+                const _schema = ydoc.getText("schema");
+                _schema.delete(0, _schema.length);
+                _schema.insert(0, newSchema);
+              }
             }}
             disabled={readOnly}
           >
@@ -156,6 +190,19 @@ const DiagramContextMenu: FC<{ children: ReactNode }> = ({ children }) => {
                 data: { label: "New Group" },
                 style: { width: 400, height: 400, zIndex: -1 },
               });
+
+              const schema = ydoc.getText("schema").toString();
+              const newSchema = injectNotesToSchema(
+                schema,
+                multiplayerState.nodes as any[],
+                multiplayerState.edges as any[]
+              );
+
+              if (newSchema !== schema) {
+                const _schema = ydoc.getText("schema");
+                _schema.delete(0, _schema.length);
+                _schema.insert(0, newSchema);
+              }
             }}
             disabled={readOnly}
           >

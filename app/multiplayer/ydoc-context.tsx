@@ -80,6 +80,16 @@ export const YDocProvider = ({
   isViewOnly: boolean;
 }) => {
   const ydoc = useMemo(() => new Y.Doc(), []);
+  const signalingServers = useMemo(() => {
+    const fromEnv = process.env.NEXT_PUBLIC_YDOC_SIGNALING_SERVERS;
+    if (fromEnv) {
+      return fromEnv
+        .split(",")
+        .map((url) => url.trim())
+        .filter((url) => url.length > 0);
+    }
+    return ["wss://signaling.yjs.dev"];
+  }, []);
   const [provider, setProvider] = useState<WebrtcProvider>();
   const [dmmf, setDmmf] = useState<DMMFProps>({
     config: undefined as unknown as any,
@@ -94,8 +104,7 @@ export const YDocProvider = ({
 
   useEffect(() => {
     const provider = new WebrtcProvider(room.toString(), ydoc, {
-      // signaling: ["wss://http://localhost:4000"],
-      signaling: ["wss://prisma-editor-webrtc-signaling-server.onrender.com", 'wss://y-webrtc-ckynwnzncc.now.sh', 'wss://signaling.yjs.dev', 'wss://y-webrtc-signaling-eu.herokuapp.com', 'wss://y-webrtc-signaling-us.herokuapp.com'],
+      signaling: signalingServers,
     });
     setProvider(provider);
 
@@ -125,6 +134,7 @@ export const YDocProvider = ({
     session.data?.user.image,
     session.data?.user.name,
     ydoc,
+    signalingServers,
   ]);
 
   useEffect(() => {
@@ -193,14 +203,35 @@ export const YDocProvider = ({
             layout
           );
 
-          // Parse and merge notes
-          const parsedNotes = parseNotesFromSchema(schema);
+          // Parse and merge notes and groups
+          const { notes: parsedNotes, groups: parsedGroups } = parseNotesFromSchema(schema);
           const noteNodes = parsedNotes.map(note => ({
             id: note.id,
             type: 'note',
             position: { x: note.x, y: note.y },
             data: { label: note.content }
           }));
+
+          const groupNodes = parsedGroups.map(group => ({
+            id: group.id,
+            type: 'group',
+            position: { x: group.x, y: group.y },
+            data: { label: group.label },
+            style: { width: group.width, height: group.height, zIndex: -1 }
+          }));
+
+          // Apply parenting from groups
+          nodes = nodes.map(node => {
+            const parentGroup = parsedGroups.find(g => g.children?.includes(node.id));
+            if (parentGroup) {
+              return {
+                ...node,
+                parentId: parentGroup.id,
+                extent: 'parent'
+              };
+            }
+            return node;
+          });
 
           const noteEdges = parsedNotes.filter(n => n.linkedModel).map(note => ({
             id: `e-${note.id}-${note.linkedModel}`,
@@ -217,7 +248,7 @@ export const YDocProvider = ({
             edges = res.edges;
           }
 
-          multiplayerState.nodes = [...nodes, ...noteNodes];
+          multiplayerState.nodes = [...nodes, ...noteNodes, ...groupNodes];
           multiplayerState.edges = [...edges, ...noteEdges];
         }
 

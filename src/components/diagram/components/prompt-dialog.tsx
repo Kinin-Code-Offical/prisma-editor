@@ -45,7 +45,7 @@ export function PromptDialog() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <Client>
-        <DialogTrigger>
+        <DialogTrigger asChild>
           <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
             🤖
           </Button>

@@ -41,6 +41,7 @@ A powerful web-based editor for Prisma schemas, built with Next.js, Prisma, and 
     - `NEXTAUTH_URL`: URL of your application (e.g., `http://localhost:4000`).
     - `GITHUB_CLIENT_ID`: GitHub OAuth Client ID.
     - `GITHUB_CLIENT_SECRET`: GitHub OAuth Client Secret.
+    - `NEXT_PUBLIC_YDOC_SIGNALING_SERVERS` (optional): Comma-separated list of Yjs signaling WebSocket URLs. Defaults to `wss://signaling.yjs.dev` if unset.
 
 4.  Run database migrations:
     ```bash

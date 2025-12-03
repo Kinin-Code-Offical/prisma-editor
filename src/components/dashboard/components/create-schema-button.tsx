@@ -43,7 +43,7 @@ export function SchemaCreateButton({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <Client>
-        <DialogTrigger>
+        <DialogTrigger asChild>
           <Button
             className={cn(
               "text-lg",

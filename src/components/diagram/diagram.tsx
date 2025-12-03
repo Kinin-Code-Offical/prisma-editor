@@ -161,11 +161,67 @@ const Diagram = () => {
                 if (diagramFocusRef.current === true) return;
                 diagramFocusRef.current = true;
               }}
-              onNodeDragStop={() => {
-                if (diagramFocusRef.current === false) return;
-                setTimeout(() => {
-                  diagramFocusRef.current = false;
-                }, 2000);
+              onNodeDragStop={(_event, node, _nodes) => {
+                if (diagramFocusRef.current === true) {
+                  setTimeout(() => {
+                    diagramFocusRef.current = false;
+                  }, 2000);
+                }
+
+                if (node.type !== 'model') return;
+
+                const intersections = reactFlowInstance.getIntersectingNodes(node).filter((n) => n.type === 'group');
+                const groupNode = intersections[intersections.length - 1];
+
+                const currentParentId = node.parentId;
+                const currentParent = currentParentId ? multiplayerState.nodes.find(n => n.id === currentParentId) : null;
+
+                // Calculate absolute position of the dragged node
+                let absPos = { x: node.position.x, y: node.position.y };
+                if (currentParent) {
+                  absPos = {
+                    x: currentParent.position.x + node.position.x,
+                    y: currentParent.position.y + node.position.y
+                  };
+                }
+
+                if (groupNode) {
+                  if (groupNode.id !== currentParentId) {
+                    // Attach to new group
+                    const relPos = {
+                      x: absPos.x - groupNode.position.x,
+                      y: absPos.y - groupNode.position.y
+                    };
+
+                    const newNodes = multiplayerState.nodes.map(n => {
+                      if (n.id === node.id) {
+                        return {
+                          ...n,
+                          parentId: groupNode.id,
+                          position: relPos,
+                          // extent: 'parent' // Disabled to allow dragging out
+                        };
+                      }
+                      return n;
+                    });
+                    multiplayerState.nodes = newNodes;
+                  }
+                } else {
+                  if (currentParentId) {
+                    // Detach
+                    const newNodes = multiplayerState.nodes.map(n => {
+                      if (n.id === node.id) {
+                        const { parentId, extent, ...rest } = n;
+                        return {
+                          ...rest,
+                          position: absPos
+                        };
+                      }
+                      return n;
+                    });
+                    multiplayerState.nodes = newNodes;
+                  }
+                }
               }}
             >
               <Background color="grey" />

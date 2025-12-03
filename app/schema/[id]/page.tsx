@@ -16,7 +16,10 @@ const Schema = async ({
   params: { id: string };
   searchParams: { token: string };
 }) => {
-  const id = +params.id;
+  const id = Number(params.id);
+  if (!Number.isInteger(id)) {
+    redirect("/schema");
+  }
   const isDemoRoom = id === demoRoomId;
   const session = await getServerSession(authOptions);
   if (!session && !isDemoRoom) {

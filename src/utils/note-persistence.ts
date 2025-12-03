@@ -8,24 +8,27 @@ export interface NoteData {
     linkedModel?: string;
 }
 
-export const parseNotesFromSchema = (schema: string): NoteData[] => {
+export interface GroupData {
+    id: string;
+    label: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    children?: string[];
+}
+
+export const parseNotesFromSchema = (schema: string): { notes: NoteData[], groups: GroupData[] } => {
     const notes: NoteData[] = [];
+    const groups: GroupData[] = [];
 
     // Parse Global Notes
     // //////////////////////////////////////
     // // NOTE : <content> //
     // /////////////////////////////////////
-    // Regex explanation:
-    // \/{30,} matches 30 or more slashes
-    // \s*\n matches optional whitespace and newline
-    // \/\/\s*NOTE\s*:\s* matches "// NOTE :" with optional spaces
-    // (.*?) captures the content non-greedily
-    // \s*\/\/\s*\n matches " //" and newline
-    // \/{30,} matches 30 or more slashes
     const globalNoteRegex = /\/{30,}\s*\n\/\/\s*NOTE\s*:\s*(.*?)\s*\/\/\s*\n\/{30,}/g;
 
     let match;
-    // We need to reset lastIndex because we're using exec in a loop with global flag
     globalNoteRegex.lastIndex = 0;
 
     while ((match = globalNoteRegex.exec(schema)) !== null) {
@@ -58,17 +61,45 @@ export const parseNotesFromSchema = (schema: string): NoteData[] => {
         }
     }
 
-    return notes;
+    // Parse Groups
+    // //////////////////////////////////////
+    // // GROUP : <label> //
+    // // [x:y:w:h] //
+    // // [child1,child2] // (Optional)
+    // /////////////////////////////////////
+    // Relaxed regex to handle potential variations
+    const groupRegex = /\/{10,}\s*\n\/\/\s*GROUP\s*:\s*(.*?)\s*\/\/\s*\n\/\/\s*\[(.*?):(.*?):(.*?):(.*?)\]\s*(?:\/\/\s*\[(.*?)\]\s*)?(\/\/)?\s*\n\/{10,}/g;
+
+    groupRegex.lastIndex = 0;
+    while ((match = groupRegex.exec(schema)) !== null) {
+        if (match[1] && match[2] && match[3] && match[4] && match[5]) {
+            const children = match[6] ? match[6].split(',').map(s => s.trim()).filter(Boolean) : [];
+            groups.push({
+                id: `group-${groups.length}-${Date.now()}`,
+                label: match[1].trim(),
+                x: parseFloat(match[2]),
+                y: parseFloat(match[3]),
+                width: parseFloat(match[4]),
+                height: parseFloat(match[5]),
+                children
+            });
+        }
+    }
+
+    return { notes, groups };
 };
 
 export const injectNotesToSchema = (schema: string, nodes: Node[], edges: Edge[]): string => {
-    // First, remove existing note blocks to avoid duplication
+    // First, remove existing note and group blocks to avoid duplication
     let newSchema = schema
         .replace(/\/{30,}\s*\n\/\/\s*NOTE\s*:\s*.*?\s*\/\/\s*\n\/{30,}\s*/g, '')
-        .replace(/\/{10,}@Model::.*?\/{10,}\s*\n\/\/\/\s*NOTE\s*:\s*.*?\s*\/\/\/\s*\n\/{10,}\[.*?\]\/{10,}\s*/g, '');
+        .replace(/\/{10,}@Model::.*?\/{10,}\s*\n\/\/\/\s*NOTE\s*:\s*.*?\s*\/\/\/\s*\n\/{10,}\[.*?\]\/{10,}\s*/g, '')
+        // Relaxed replacement regex for groups
+        .replace(/\/{10,}\s*\n\/\/\s*GROUP\s*:\s*.*?\s*\/\/\s*\n\/\/\s*\[.*?\]\s*(?:\/\/\s*\[.*?\]\s*)?(\/\/)?\s*\n\/{10,}\s*/g, '');
 
-    // Filter note nodes
+    // Filter note and group nodes
     const noteNodes = nodes.filter(n => n.type === 'note');
+    const groupNodes = nodes.filter(n => n.type === 'group');
 
     // Separate connected and unconnected notes
     const connectedNotes: { node: Node, model: string }[] = [];
@@ -94,14 +125,38 @@ export const injectNotesToSchema = (schema: string, nodes: Node[], edges: Edge[]
     });
 
     // Inject Global Notes at the top
+    let injectedContent = "";
+
     if (globalNotes.length > 0) {
         const globalNotesString = globalNotes.map(note => {
             const content = (note.data.label as string) || "";
             return `//////////////////////////////////////\n// NOTE : ${content} //\n/////////////////////////////////////`;
         }).join('\n\n');
-
-        newSchema = globalNotesString + '\n\n' + newSchema.trimStart();
+        injectedContent += globalNotesString + '\n\n';
     }
+
+    // Inject Groups at the top
+    if (groupNodes.length > 0) {
+        const groupsString = groupNodes.map(group => {
+            const label = (group.data.label as string) || "Group";
+            const x = Math.round(group.position.x);
+            const y = Math.round(group.position.y);
+            const w = Math.round(parseFloat(group.style?.width?.toString() || "200"));
+            const h = Math.round(parseFloat(group.style?.height?.toString() || "200"));
+            
+            const children = nodes
+                .filter(n => n.parentId === group.id)
+                .map(n => n.id)
+                .join(',');
+            
+            const childrenLine = children ? `\n// [${children}] //` : '';
+
+            return `//////////////////////////////////////\n// GROUP : ${label} //\n// [${x}:${y}:${w}:${h}] //${childrenLine}\n/////////////////////////////////////`;
+        }).join('\n\n');
+        injectedContent += groupsString + '\n\n';
+    }
+
+    newSchema = injectedContent + newSchema.trimStart();
 
     // Inject Connected Notes above models
     connectedNotes.forEach(({ node, model }) => {
@@ -111,15 +166,10 @@ export const injectNotesToSchema = (schema: string, nodes: Node[], edges: Edge[]
         const noteBlock = `///////////@Model::${model}/////////////\n/// NOTE : ${content} ///\n/////////////////[${x}:${y}]/////////////////`;
 
         // Find the model definition
-        // model ModelName { or enum ModelName {
-        // We use a regex that matches the start of the model definition
         const modelRegex = new RegExp(`(model|enum)\\s+${model}\\s+{`);
 
         if (modelRegex.test(newSchema)) {
             newSchema = newSchema.replace(modelRegex, `${noteBlock}\n$1 ${model} {`);
-        } else {
-            // If model not found (maybe deleted?), treat as global or append? 
-            // For now, ignore or append to top? Let's ignore to be safe.
         }
     });
 
